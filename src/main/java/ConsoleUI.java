@@ -262,3 +262,393 @@ public class ConsoleUI {
             warning("Search was NOT saved to history: " + e.getMessage());
         }
     }
+
+    // =====================================================================
+    //  INPUT: EXTENSION, LOCATION, SIZE
+    // =====================================================================
+    private String readExtension() {
+        while (true) {
+            System.out.print(color("  File extension      : ", CYAN));
+            String ext = readLine().trim();
+            if (ext.startsWith(".")) ext = ext.substring(1);
+            if (ext.isEmpty()) return "";
+            if (ext.matches("[A-Za-z0-9_+-]{1,15}")) return ext;
+            error("That does not look like an extension. Try pdf, .jpg or java.");
+        }
+    }
+
+    /** Returns the folders to search, or null if the user cancelled. */
+    private List<File> chooseLocation() {
+
+        System.out.println(color("  Where do you want to search?", CYAN));
+        System.out.println(color("    [1]", CYAN) + color("  Entire PC (all drives)", WHITE));
+        System.out.println(color("    [2]", CYAN) + color("  Choose drive(s)", WHITE));
+        System.out.println(color("    [3]", CYAN) + color("  Specific folder(s)", WHITE));
+        System.out.println();
+
+        while (true) {
+            System.out.print(color("  Search location     : ", CYAN));
+            String choice = readLine().trim();
+
+            switch (choice) {
+                case "1": {
+                    List<File> drives = availableDrives();
+                    if (drives.isEmpty()) {
+                        error("No readable drives were found.");
+                        return null;
+                    }
+                    return drives;
+                }
+                case "2":
+                    return chooseDrives();
+                case "3":
+                    return chooseFolders();
+                default:
+                    error("Please enter 1, 2 or 3.");
+            }
+        }
+    }
+
+    private List<File> availableDrives() {
+        List<File> drives = new ArrayList<>();
+        File[] roots = File.listRoots();
+        if (roots != null) {
+            for (File root : roots) {
+                if (root.exists() && root.canRead()) drives.add(root);
+            }
+        }
+        return drives;
+    }
+
+    private List<File> chooseDrives() {
+        List<File> drives = availableDrives();
+        if (drives.isEmpty()) {
+            error("No readable drives were found.");
+            return null;
+        }
+
+        System.out.println();
+        for (int i = 0; i < drives.size(); i++) {
+            System.out.println(color("    [" + (i + 1) + "]", CYAN)
+                    + color("  " + drives.get(i).getPath(), WHITE));
+        }
+        System.out.println();
+
+        while (true) {
+            System.out.print(color("  Drive numbers (1,2 / back) : ", CYAN));
+            String input = readLine().trim();
+            if (input.equalsIgnoreCase("back")) return null;
+
+            List<File> chosen = new ArrayList<>();
+            for (String part : input.split(",")) {
+                try {
+                    int index = Integer.parseInt(part.trim()) - 1;
+                    if (index >= 0 && index < drives.size() && !chosen.contains(drives.get(index))) {
+                        chosen.add(drives.get(index));
+                    }
+                } catch (NumberFormatException ignored) {
+                    // skip the bad part
+                }
+            }
+
+            if (!chosen.isEmpty()) return chosen;
+            error("Please choose at least one valid drive number.");
+        }
+    }
+
+    private List<File> chooseFolders() {
+        System.out.println(color("  Tip: separate several folders with ;   Type 'back' to cancel.", GRAY));
+
+        while (true) {
+            System.out.print(color("  Folder path(s)      : ", CYAN));
+            String input = readLine().trim();
+            if (input.equalsIgnoreCase("back")) return null;
+
+            List<File> folders = new ArrayList<>();
+            List<String> invalid = new ArrayList<>();
+
+            for (String part : input.split(";")) {
+                String path = part.trim().replace("\"", "");
+                if (path.isEmpty()) continue;
+                File folder = new File(path).getAbsoluteFile().toPath().normalize().toFile();
+                if (folder.isDirectory() && folder.canRead()) {
+                    if (!folders.contains(folder)) folders.add(folder);
+                } else {
+                    invalid.add(path);
+                }
+            }
+
+            if (!invalid.isEmpty()) {
+                error("Not a readable folder: " + String.join(", ", invalid));
+                continue;
+            }
+            if (folders.isEmpty()) {
+                error("Please enter at least one folder.");
+                continue;
+            }
+            return folders;
+        }
+    }
+
+    private double[] readSizeRange() {
+        while (true) {
+            double min = readSizeMb("Minimum file size (MB, 0 for no minimum): ");
+            double max = readSizeMb("Maximum file size (MB, 0 for no maximum): ");
+            if (max != 0 && max < min) {
+                error("Maximum size cannot be smaller than the minimum size.");
+                continue;
+            }
+            return new double[]{min, max};
+        }
+    }
+
+    private double readSizeMb(String message) {
+        while (true) {
+            System.out.print(color("  " + message, CYAN));
+            String input = readLine().trim();
+            if (input.isEmpty()) return 0;
+            try {
+                double value = Double.parseDouble(input);
+                if (Double.isNaN(value) || Double.isInfinite(value) || value < 0 || value > 1_000_000_000) {
+                    error("Enter a valid non-negative size.");
+                    continue;
+                }
+                return value;
+            } catch (NumberFormatException e) {
+                error("Please enter a number, e.g. 5 or 0.5");
+            }
+        }
+    }
+
+    private boolean askYesNo(String question) {
+        while (true) {
+            System.out.print(color("  " + question + " (y/n) : ", YELLOW));
+            String input = readLine().trim().toLowerCase();
+            if (input.equals("y") || input.equals("yes")) return true;
+            if (input.equals("n") || input.equals("no")) return false;
+            error("Please type y or n.");
+        }
+    }
+
+    // =====================================================================
+    //  DISPLAY
+    // =====================================================================
+    private void showSearchConfiguration(String name, String extension,
+                                         List<File> roots, double minMb, double maxMb) {
+
+        heading("SEARCH CONFIGURATION");
+
+        System.out.println(color("  Keyword       : ", GRAY)
+                + color(name.isEmpty() ? "Any name" : name, WHITE));
+        System.out.println(color("  Extension     : ", GRAY)
+                + color(extension.isEmpty() ? "All files" : "." + extension, WHITE));
+        System.out.println(color("  Location      : ", GRAY) + color(describeRoots(roots), WHITE));
+        System.out.println(color("  Minimum size  : ", GRAY)
+                + color(minMb == 0 ? "No minimum" : trim(minMb) + " MB", WHITE));
+        System.out.println(color("  Maximum size  : ", GRAY)
+                + color(maxMb == 0 ? "No limit" : trim(maxMb) + " MB", WHITE));
+        line();
+    }
+
+    private String describeRoots(List<File> roots) {
+        if (roots.size() == 1) return roots.get(0).getPath();
+        List<String> names = new ArrayList<>();
+        for (File root : roots) names.add(root.getPath());
+        return roots.size() + " locations (" + String.join(", ", names) + ")";
+    }
+
+    private void displayResults(List<FileResult> results, long totalMatched) {
+
+        heading("SEARCH RESULTS");
+
+        if (results.isEmpty()) {
+            warning("No matching files found.");
+            return;
+        }
+
+        System.out.println(color("  Total matches: " + totalMatched, GREEN + BOLD));
+        if (totalMatched > results.size()) {
+            System.out.println(color("  (Showing the first " + results.size()
+                    + " matches only. Use a more specific search to narrow it down.)", YELLOW));
+        }
+        System.out.println();
+
+        SimpleDateFormat dateFormat = new SimpleDateFormat("dd MMM yyyy, hh:mm a");
+
+        for (int i = 0; i < results.size(); i++) {
+            FileResult file = results.get(i);
+
+            System.out.println(color("  [" + (i + 1) + "] " + file.getFileName(), BRIGHT_CYAN + BOLD));
+            System.out.println(color("      Path     : " + file.getFilePath(), GRAY));
+            System.out.println(color("      Size     : " + formatSize(file.getFileSize()), WHITE));
+            System.out.println(color("      Modified : "
+                    + dateFormat.format(new Date(file.getLastModified())), GRAY));
+            System.out.println();
+
+            boolean endOfPage = (i + 1) % PAGE_SIZE == 0 && i + 1 < results.size();
+            if (endOfPage) {
+                System.out.print(color("  -- shown " + (i + 1) + " of " + results.size()
+                        + ".  ENTER = next page, Q = stop : ", GRAY));
+                if (readLine().trim().equalsIgnoreCase("q")) {
+                    System.out.println();
+                    break;
+                }
+                System.out.println();
+            }
+        }
+    }
+
+    private void displayStatistics(SearchStats stats) {
+
+        heading("SEARCH STATISTICS");
+
+        stat("Files scanned", String.valueOf(stats.getFilesScanned()), WHITE);
+        stat("Matching files", String.valueOf(stats.getFilesMatched()), GREEN + BOLD);
+        stat("Folders scanned", String.valueOf(stats.getDirsScanned()), WHITE);
+        stat("Folders skipped (no access)", String.valueOf(stats.getDirsSkipped()),
+                stats.getDirsSkipped() > 0 ? YELLOW : WHITE);
+        stat("Other errors", String.valueOf(stats.getErrors()), WHITE);
+        stat("Threads used", String.valueOf(stats.getThreadsUsed()), WHITE);
+        stat("Execution time", String.format("%.3f seconds", stats.getTimeTaken() / 1000.0),
+                BRIGHT_CYAN);
+
+        line();
+    }
+
+    private void stat(String label, String value, String valueColor) {
+        System.out.println(color(String.format("  %-29s: ", label), GRAY) + color(value, valueColor));
+    }
+
+    // =====================================================================
+    //  HISTORY
+    // =====================================================================
+    private void viewHistory() {
+
+        heading("SEARCH HISTORY");
+
+        if (historyService == null) {
+            warning("History service is not connected.");
+            return;
+        }
+
+        try {
+            List<String> history = historyService.getRecent(10);
+
+            if (history == null || history.isEmpty()) {
+                warning("No search history available.");
+                return;
+            }
+
+            int count = 1;
+            for (String entry : history) {
+                System.out.println(color("  " + count + ". ", CYAN) + color(entry, WHITE));
+                count++;
+            }
+
+            System.out.println();
+            if (askYesNo("Delete ALL saved search history?")) {
+                historyService.clear();
+                success("Search history cleared.");
+            }
+        } catch (RuntimeException e) {
+            warning("History is unavailable: " + e.getMessage());
+        }
+    }
+
+    // =====================================================================
+    //  HELP / EXIT
+    // =====================================================================
+    private void showHelp() {
+
+        heading("HELP & INFORMATION");
+
+        System.out.println(color("  THREADSEEK - SMART FILE DISCOVERY SYSTEM", BRIGHT_CYAN + BOLD));
+        System.out.println();
+
+        helpItem("1. Search Files",
+                "Search by name (full or partial), extension and size.",
+                "Search the entire PC, chosen drives, or specific folders.",
+                "Folders are searched at the same time using multiple threads.",
+                "Folders you are not allowed to open are skipped automatically.");
+        helpItem("2. Search History",
+                "View your last 10 searches (stored in MySQL).",
+                "You can also delete the saved history from there.");
+        helpItem("3. Help", "Show this screen.");
+        helpItem("4. Exit", "Close ThreadSeek.");
+
+        line();
+        System.out.println(color("  TIP: Searching the entire PC can take a while. Use an", YELLOW));
+        System.out.println(color("       extension or name filter to get faster, shorter results.", YELLOW));
+    }
+
+    private void helpItem(String title, String... lines) {
+        System.out.println(color("  " + title, CYAN + BOLD));
+        for (String text : lines) System.out.println("     " + text);
+        System.out.println();
+    }
+
+    private void exitApplication() {
+        int w = 42;
+        System.out.println();
+        System.out.println(color("  " + TL + repeat(H, w) + TR, CYAN));
+        System.out.println(color("  " + V + center("THREADSEEK SESSION CLOSED", w) + V, BRIGHT_CYAN + BOLD));
+        System.out.println(color("  " + V + center("Thank you for using us!", w) + V, WHITE));
+        System.out.println(color("  " + BL + repeat(H, w) + BR, CYAN));
+        System.out.println();
+    }
+
+    // =====================================================================
+    //  UI HELPERS
+    // =====================================================================
+    private void heading(String title) {
+        System.out.println();
+        line();
+        System.out.println(color("  >> " + title, BRIGHT_CYAN + BOLD));
+        line();
+        System.out.println();
+    }
+
+    private void line() {
+        System.out.println(color("  " + repeat(LINE_CHAR, 50), CYAN));
+    }
+
+    private void success(String message) {
+        System.out.println(color("\n  [SUCCESS] " + message, GREEN + BOLD));
+    }
+
+    private void warning(String message) {
+        System.out.println(color("\n  [WARNING] " + message, YELLOW + BOLD));
+    }
+
+    private void error(String message) {
+        System.out.println(color("\n  [ERROR] " + message, RED + BOLD));
+    }
+
+    private String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024L) return String.format("%.2f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024L * 1024L) return String.format("%.2f MB", bytes / (1024.0 * 1024.0));
+        return String.format("%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
+    private String trim(double value) {
+        return value == Math.floor(value) ? String.valueOf((long) value) : String.valueOf(value);
+    }
+
+    private String repeat(String text, int times) {
+        return text.repeat(Math.max(0, times));
+    }
+
+    private String center(String text, int width) {
+        int space = width - text.length();
+        if (space <= 0) return text.substring(0, width);
+        int left = space / 2;
+        return repeat(" ", left) + text + repeat(" ", space - left);
+    }
+
+    private void pause() {
+        System.out.println();
+        System.out.print(color("  Press ENTER to continue...", GRAY));
+        readLine();
+    }
+}
